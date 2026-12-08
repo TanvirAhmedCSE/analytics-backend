@@ -1,0 +1,55 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  VIEWER
+}
+
+model User {
+  id              String    @id @default(uuid())
+  name            String
+  email           String    @unique
+  password        String
+  role            Role      @default(VIEWER)
+  emailVerified   Boolean   @default(false)
+  verifyCodeHash  String?
+  verifyExpiresAt DateTime?
+  verifyAttempts  Int       @default(0)
+  verifySentAt    DateTime?
+  resetCodeHash   String?
+  resetExpiresAt  DateTime?
+  resetAttempts   Int       @default(0)
+  resetSentAt     DateTime?
+  createdAt       DateTime  @default(now())
+  datasets        Dataset[]
+}
+
+model Dataset {
+  id          String       @id @default(uuid())
+  name        String
+  description String?
+  columns     Json // [{ name, type, distinct, missing, values?, min?, max? }]
+  rowCount    Int
+  isDemo      Boolean      @default(false)
+  createdById String?
+  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  rows        DatasetRow[]
+}
+
+model DatasetRow {
+  id        Int     @id @default(autoincrement())
+  datasetId String
+  dataset   Dataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  data      Json
+
+  @@index([datasetId])
+}
