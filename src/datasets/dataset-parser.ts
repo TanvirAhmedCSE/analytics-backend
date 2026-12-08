@@ -153,6 +153,30 @@ export function inferSchema(names: string[], rows: Row[]): { columns: ColumnProf
   return { columns, rows };
 }
 
+// Turns Papa Parse errors into one clear message. A broken CSV is rejected instead of being
+// silently imported with shifted or merged cells.
+function assertCleanCsv(text: string, errors: Papa.ParseError[]): void {
+  // 1) unclosed or misplaced quotes are the root cause of most broken files, so report them first
+  const quote = errors.find((e) => e.type === 'Quotes');
+  if (quote) {
+    const line = typeof quote.index === 'number' ? text.slice(0, quote.index).split('\n').length : null;
+    throw new BadRequestException(
+      `The CSV has an unclosed or misplaced quote (")${line ? ` near line ${line}` : ''}. Please fix the file and upload it again.`,
+    );
+  }
+
+  // 2) a row with more or fewer columns than the header
+  const mismatches = errors.filter((e) => e.type === 'FieldMismatch');
+  if (mismatches.length) {
+    const first = mismatches[0];
+    const m = /expected (\d+) fields but parsed (\d+)/.exec(first.message);
+    const rowNo = (first.row ?? 0) + 1; // data row number, the header line is not counted
+    const detail = m ? `has ${m[2]} columns, expected ${m[1]}` : 'does not match the header columns';
+    const more = mismatches.length > 1 ? ` (${mismatches.length - 1} more row(s) have the same problem)` : '';
+    throw new BadRequestException(`Data row ${rowNo} ${detail}${more}. Every row must have the same columns as the header.`);
+  }
+}
+
 export function parseUpload(file: Express.Multer.File | undefined): { columns: ColumnProfile[]; rows: Row[] } {
   if (!file) throw new BadRequestException('No file uploaded. Send it in the "file" field.');
 
@@ -183,6 +207,7 @@ export function parseUpload(file: Express.Multer.File | undefined): { columns: C
       skipEmptyLines: 'greedy',
       transformHeader: (h: string) => h.trim(),
     });
+    assertCleanCsv(text, result.errors);
     raw = result.data;
   }
 
